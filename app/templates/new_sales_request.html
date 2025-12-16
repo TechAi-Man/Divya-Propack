@@ -1,0 +1,107 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="card">
+    <div style="display: flex; gap: 1rem; align-items: center; margin-bottom: 1rem;">
+        <a href="/sales/dashboard" style="color: #667eea; text-decoration: none;">← Back to Dashboard</a>
+    </div>
+    <h1>Create New Job Request</h1>
+    <p style="color: #7f8c8d;">Submit a new design job request for the design team</p>
+</div>
+
+<div class="card">
+    <form id="newRequestForm" enctype="multipart/form-data">
+        <div class="form-group">
+            <label for="job_description">Job Description *</label>
+            <input type="text" id="job_description" name="job_description" 
+                   placeholder="E.g., Label design for coffee packaging" required>
+        </div>
+
+        <div class="form-group">
+            <label for="size">Size/Dimensions *</label>
+            <input type="text" id="size" name="size" 
+                   placeholder="E.g., 4x6 inches" required>
+        </div>
+
+        <div class="form-group">
+            <label for="job_type">Job Type *</label>
+            <select id="job_type" name="job_type" required>
+                <option value="">Select job type</option>
+                <option value="new">🆕 New Job</option>
+                <option value="revision">🔄 Revision (Existing Job)</option>
+            </select>
+        </div>
+
+        <div class="form-group">
+            <label for="salesperson_name">Your Name (Auto-populated)</label>
+            <input type="text" id="salesperson_name" value="{{ current_user.full_name }}" 
+                   disabled style="background-color: #ecf0f1;">
+        </div>
+
+        <div class="form-group">
+            <label for="request_timestamp">Request Date & Time (Auto-captured)</label>
+            <input type="text" id="request_timestamp" value="" 
+                   disabled style="background-color: #ecf0f1;">
+        </div>
+
+        <div class="form-group">
+            <label for="attachment">Attach Reference File (Optional)</label>
+            <input type="file" id="attachment" name="attachment" 
+                   accept=".pdf,.jpg,.jpeg,.png,.doc,.docx,.xls,.xlsx">
+            <small style="color: #7f8c8d;">Max file size: 50MB. Accepted: PDF, Image, Office files</small>
+        </div>
+
+        <div style="display: flex; gap: 1rem;">
+            <button type="submit" class="btn btn-primary">Submit Request</button>
+            <a href="/sales/dashboard" class="btn btn-secondary">Cancel</a>
+        </div>
+    </form>
+    <div id="message" style="margin-top: 1rem;"></div>
+</div>
+
+<script>
+    // Set current timestamp
+    function updateTimestamp() {
+        const now = new Date();
+        document.getElementById('request_timestamp').value = now.toLocaleString();
+    }
+    
+    updateTimestamp();
+    setInterval(updateTimestamp, 1000);
+    
+    document.getElementById('newRequestForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const messageDiv = document.getElementById('message');
+        
+        try {
+            const formData = new FormData();
+            formData.append('job_description', document.getElementById('job_description').value);
+            formData.append('size', document.getElementById('size').value);
+            formData.append('job_type', document.getElementById('job_type').value);
+            
+            const fileInput = document.getElementById('attachment');
+            if (fileInput.files.length > 0) {
+                formData.append('attachment', fileInput.files[0]);
+            }
+            
+            const response = await fetch('/sales/new-request', {
+                method: 'POST',
+                body: formData
+            });
+
+            const data = await response.json();
+
+            if (response.ok) {
+                messageDiv.innerHTML = '<div class="alert alert-success">Job request created successfully! Redirecting...</div>';
+                setTimeout(() => {
+                    window.location.href = '/sales/dashboard';
+                }, 1500);
+            } else {
+                messageDiv.innerHTML = `<div class="alert alert-error">${data.error || 'Error creating request'}</div>`;
+            }
+        } catch (error) {
+            messageDiv.innerHTML = `<div class="alert alert-error">Error: ${error.message}</div>`;
+        }
+    });
+</script>
+{% endblock %}

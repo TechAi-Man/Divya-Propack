@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="card">
+    <h1>Sales Dashboard</h1>
+    <p style="color: #7f8c8d;">Welcome, {{ current_user.full_name }}! Manage your job requests here.</p>
+</div>
+
+<div class="card">
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem;">
+        <h2>Your Job Requests</h2>
+        <a href="/sales/new-request" class="btn btn-primary">+ New Request</a>
+    </div>
+
+    <div id="requestsList"></div>
+</div>
+
+<script>
+    async function loadRequests() {
+        try {
+            const response = await fetch('/sales/requests');
+            const data = await response.json();
+            
+            const requestsList = document.getElementById('requestsList');
+            
+            if (data.requests.length === 0) {
+                requestsList.innerHTML = '<p style="color: #7f8c8d; text-align: center;">No job requests yet. <a href="/sales/new-request">Create one now</a></p>';
+                return;
+            }
+            
+            let html = '<table class="table"><thead><tr><th>Description</th><th>Size</th><th>Type</th><th>Status</th><th>Created</th><th>Actions</th></tr></thead><tbody>';
+            
+            data.requests.forEach(request => {
+                const date = new Date(request.request_timestamp).toLocaleString();
+                const statusBadge = `<span class="badge badge-${request.status === 'completed' ? 'success' : request.status === 'in_progress' ? 'info' : 'warning'}">${request.status}</span>`;
+                const actionBtn = request.has_attachment ? `<a href="/download/${request.id}" class="btn" style="font-size:0.85rem; padding: 0.5rem 1rem;">📎 View File</a>` : '<span style="color: #bdc3c7;">No file</span>';
+                
+                html += `<tr>
+                    <td>${request.job_description}</td>
+                    <td>${request.size}</td>
+                    <td>${request.job_type === 'new' ? '🆕 New' : '🔄 Revision'}</td>
+                    <td>${statusBadge}</td>
+                    <td>${date}</td>
+                    <td>${actionBtn}</td>
+                </tr>`;
+            });
+            
+            html += '</tbody></table>';
+            requestsList.innerHTML = html;
+        } catch (error) {
+            document.getElementById('requestsList').innerHTML = `<div class="alert alert-error">Error loading requests: ${error.message}</div>`;
+        }
+    }
+    
+    loadRequests();
+    setInterval(loadRequests, 30000); // Refresh every 30 seconds
+</script>
+{% endblock %}

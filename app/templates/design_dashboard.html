@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="card">
+    <h1>Design Team Dashboard</h1>
+    <p style="color: #7f8c8d;">Welcome, {{ current_user.full_name }}! Track your design jobs here.</p>
+</div>
+
+<div class="card">
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem;">
+        <h2>Your Design Tasks</h2>
+        <a href="/design/new-task" class="btn btn-primary">+ New Task</a>
+    </div>
+
+    <div id="tasksList"></div>
+</div>
+
+<script>
+    async function loadTasks() {
+        try {
+            const response = await fetch('/design/tasks');
+            const data = await response.json();
+            
+            const tasksList = document.getElementById('tasksList');
+            
+            if (data.tasks.length === 0) {
+                tasksList.innerHTML = '<p style="color: #7f8c8d; text-align: center;">No design tasks yet. <a href="/design/new-task">Create one now</a></p>';
+                return;
+            }
+            
+            let html = '<table class="table"><thead><tr><th>Artwork #</th><th>Start Time</th><th>End Time</th><th>Duration</th><th>Status</th><th>Actions</th></tr></thead><tbody>';
+            
+            data.tasks.forEach(task => {
+                const startTime = task.start_time ? new Date(task.start_time).toLocaleString() : '⏳ Not started';
+                const endTime = task.end_time ? new Date(task.end_time).toLocaleString() : '-';
+                const duration = task.duration || '-';
+                const status = task.start_time && !task.end_time ? '⏱️ In Progress' : task.end_time ? '✅ Completed' : '⏳ Pending';
+                const statusClass = task.end_time ? 'success' : task.start_time ? 'info' : 'warning';
+                
+                html += `<tr>
+                    <td><strong>${task.artwork_number}</strong></td>
+                    <td>${startTime}</td>
+                    <td>${endTime}</td>
+                    <td>${duration}</td>
+                    <td><span class="badge badge-${statusClass}">${status}</span></td>
+                    <td>
+                        ${task.has_attachment ? '<span style="color: #667eea;">📎 File</span>' : ''}
+                    </td>
+                </tr>`;
+            });
+            
+            html += '</tbody></table>';
+            tasksList.innerHTML = html;
+        } catch (error) {
+            document.getElementById('tasksList').innerHTML = `<div class="alert alert-error">Error loading tasks: ${error.message}</div>`;
+        }
+    }
+    
+    loadTasks();
+    setInterval(loadTasks, 30000); // Refresh every 30 seconds
+</script>
+{% endblock %}

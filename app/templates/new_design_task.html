@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="card">
+    <div style="display: flex; gap: 1rem; align-items: center; margin-bottom: 1rem;">
+        <a href="/design/dashboard" style="color: #667eea; text-decoration: none;">← Back to Dashboard</a>
+    </div>
+    <h1>Create New Design Task</h1>
+    <p style="color: #7f8c8d;">Start tracking a new design job</p>
+</div>
+
+<div class="card">
+    <form id="newTaskForm" enctype="multipart/form-data">
+        <div class="form-group">
+            <label for="artwork_number">Artwork Number *</label>
+            <input type="text" id="artwork_number" name="artwork_number" 
+                   placeholder="E.g., ART-2025-001" required>
+        </div>
+
+        <div class="form-group">
+            <label for="designer_name">Designer Name (Auto-populated)</label>
+            <input type="text" id="designer_name" value="{{ current_user.full_name }}" 
+                   disabled style="background-color: #ecf0f1;">
+        </div>
+
+        <div class="form-group">
+            <label for="notes">Notes/Comments (Optional)</label>
+            <textarea id="notes" name="notes" rows="4" 
+                      placeholder="Add any additional notes about this design task..."></textarea>
+        </div>
+
+        <div class="form-group">
+            <label for="attachment">Attach Reference File (Optional)</label>
+            <input type="file" id="attachment" name="attachment" 
+                   accept=".pdf,.jpg,.jpeg,.png,.doc,.docx,.xls,.xlsx">
+            <small style="color: #7f8c8d;">Max file size: 50MB. Accepted: PDF, Image, Office files</small>
+        </div>
+
+        <div style="display: flex; gap: 1rem; margin-top: 2rem; padding-top: 2rem; border-top: 1px solid #ecf0f1;">
+            <button type="submit" class="btn btn-success">Create Task & Start Tracking</button>
+            <a href="/design/dashboard" class="btn btn-secondary">Cancel</a>
+        </div>
+    </form>
+    <div id="message" style="margin-top: 1rem;"></div>
+</div>
+
+<div class="card" style="background-color: #f8f9fa; margin-top: 2rem;">
+    <h3>💡 How to Use</h3>
+    <ul style="margin-top: 1rem; color: #2c3e50; line-height: 1.8;">
+        <li><strong>Create Task:</strong> Fill in the artwork number and create the task</li>
+        <li><strong>Start Timer:</strong> Click the "Start" button on your dashboard when you begin work</li>
+        <li><strong>End Timer:</strong> Click the "End" button when you complete the design</li>
+        <li><strong>Time Tracking:</strong> The system automatically calculates the duration of your work</li>
+        <li><strong>Attachments:</strong> You can upload design files or reference documents</li>
+    </ul>
+</div>
+
+<script>
+    document.getElementById('newTaskForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const messageDiv = document.getElementById('message');
+        
+        try {
+            const formData = new FormData();
+            formData.append('artwork_number', document.getElementById('artwork_number').value);
+            formData.append('notes', document.getElementById('notes').value);
+            
+            const fileInput = document.getElementById('attachment');
+            if (fileInput.files.length > 0) {
+                formData.append('attachment', fileInput.files[0]);
+            }
+            
+            const response = await fetch('/design/new-task', {
+                method: 'POST',
+                body: formData
+            });
+
+            const data = await response.json();
+
+            if (response.ok) {
+                messageDiv.innerHTML = '<div class="alert alert-success">Design task created successfully! Redirecting...</div>';
+                setTimeout(() => {
+                    window.location.href = '/design/dashboard';
+                }, 1500);
+            } else {
+                messageDiv.innerHTML = `<div class="alert alert-error">${data.error || 'Error creating task'}</div>`;
+            }
+        } catch (error) {
+            messageDiv.innerHTML = `<div class="alert alert-error">Error: ${error.message}</div>`;
+        }
+    });
+</script>
+{% endblock %}
