@@ -33,6 +33,28 @@
         </div>
 
         <div class="form-group">
+            <label for="substrate">Substrate *</label>
+            <select id="substrate" name="substrate" required>
+                <option value="">Select substrate</option>
+                <option value="Silver PP">Silver PP</option>
+                <option value="Silver Paper">Silver Paper</option>
+                <option value="White PP">White PP</option>
+                <option value="Transparent">Transparent</option>
+                <option value="Chrome">Chrome</option>
+            </select>
+        </div>
+
+        <div class="form-group">
+            <label for="embellishment">Embellishment *</label>
+            <select id="embellishment" name="embellishment" required>
+                <option value="">Select embellishment</option>
+                <option value="Foiling">Foiling</option>
+                <option value="Embrossing">Embrossing</option>
+                <option value="Texture">Texture</option>
+            </select>
+        </div>
+
+        <div class="form-group">
             <label for="salesperson_name">Your Name (Auto-populated)</label>
             <input type="text" id="salesperson_name" value="{{ current_user.full_name }}" 
                    disabled style="background-color: #ecf0f1;">
@@ -78,6 +100,8 @@
             formData.append('job_description', document.getElementById('job_description').value);
             formData.append('size', document.getElementById('size').value);
             formData.append('job_type', document.getElementById('job_type').value);
+            formData.append('substrate', document.getElementById('substrate').value);
+            formData.append('embellishment', document.getElementById('embellishment').value);
             
             const fileInput = document.getElementById('attachment');
             if (fileInput.files.length > 0) {

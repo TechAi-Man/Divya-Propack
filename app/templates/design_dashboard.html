@@ -11,11 +11,27 @@
         <h2>Your Design Tasks</h2>
         <a href="/design/new-task" class="btn btn-primary">+ New Task</a>
     </div>
-
+    <div id="notifications" style="margin-bottom: 1rem;"></div>
     <div id="tasksList"></div>
 </div>
 
 <script>
+    async function loadNotifications() {
+        try {
+            const res = await fetch('/notifications');
+            const data = await res.json();
+            const box = document.getElementById('notifications');
+            if (!data.notifications.length) {
+                box.innerHTML = '';
+                return;
+            }
+            box.innerHTML = data.notifications.map(n => `<div class="alert alert-info">${n.message}</div>`).join('');
+            await fetch('/notifications/mark-read', { method: 'POST' });
+        } catch (e) {
+            console.error(e);
+        }
+    }
+
     async function loadTasks() {
         try {
             const response = await fetch('/design/tasks');
@@ -28,7 +44,7 @@
                 return;
             }
             
-            let html = '<table class="table"><thead><tr><th>Artwork #</th><th>Start Time</th><th>End Time</th><th>Duration</th><th>Status</th><th>Actions</th></tr></thead><tbody>';
+            let html = '<table class="table"><thead><tr><th>Artwork #</th><th>Linked Job</th><th>Start Time</th><th>End Time</th><th>Duration</th><th>Status</th><th>Actions</th></tr></thead><tbody>';
             
             data.tasks.forEach(task => {
                 const startTime = task.start_time ? new Date(task.start_time).toLocaleString() : '⏳ Not started';
@@ -39,23 +55,55 @@
                 
                 html += `<tr>
                     <td><strong>${task.artwork_number}</strong></td>
+                    <td>${task.sales_job_description || '-'}</td>
                     <td>${startTime}</td>
                     <td>${endTime}</td>
                     <td>${duration}</td>
                     <td><span class="badge badge-${statusClass}">${status}</span></td>
                     <td>
-                        ${task.has_attachment ? '<span style="color: #667eea;">📎 File</span>' : ''}
+                        <div style="display:flex; gap:0.5rem; flex-wrap: wrap;">
+                            ${!task.start_time ? `<button class="btn btn-primary start-btn" data-id="${task.id}" style="padding:0.5rem 0.75rem;">Start</button>` : ''}
+                            ${task.start_time && !task.end_time ? `<button class="btn btn-success end-btn" data-id="${task.id}" style="padding:0.5rem 0.75rem;">End</button>` : ''}
+                            ${task.has_attachment ? '<span style="color: #667eea;">📎 File</span>' : ''}
+                        </div>
                     </td>
                 </tr>`;
             });
             
             html += '</tbody></table>';
             tasksList.innerHTML = html;
+
+            document.querySelectorAll('.start-btn').forEach(btn => {
+                btn.addEventListener('click', async () => {
+                    const id = btn.dataset.id;
+                    const res = await fetch(`/design/start-task/${id}`, { method: 'POST' });
+                    const data = await res.json();
+                    if (res.ok) {
+                        loadTasks();
+                    } else {
+                        alert(data.error || 'Error starting task');
+                    }
+                });
+            });
+
+            document.querySelectorAll('.end-btn').forEach(btn => {
+                btn.addEventListener('click', async () => {
+                    const id = btn.dataset.id;
+                    const res = await fetch(`/design/end-task/${id}`, { method: 'POST' });
+                    const data = await res.json();
+                    if (res.ok) {
+                        loadTasks();
+                    } else {
+                        alert(data.error || 'Error ending task');
+                    }
+                });
+            });
         } catch (error) {
             document.getElementById('tasksList').innerHTML = `<div class="alert alert-error">Error loading tasks: ${error.message}</div>`;
         }
     }
     
+    loadNotifications();
     loadTasks();
     setInterval(loadTasks, 30000); // Refresh every 30 seconds
 </script>

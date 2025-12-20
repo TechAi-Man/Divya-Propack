@@ -12,10 +12,37 @@
         <a href="/sales/new-request" class="btn btn-primary">+ New Request</a>
     </div>
 
+    <div id="notifications" style="margin-bottom: 1rem;"></div>
     <div id="requestsList"></div>
 </div>
 
 <script>
+    const DESIGNERS = {{ design_users|tojson }};
+
+    function formatDuration(totalSeconds) {
+        if (!totalSeconds) return '-';
+        const hours = Math.floor(totalSeconds / 3600);
+        const minutes = Math.floor((totalSeconds % 3600) / 60);
+        const seconds = totalSeconds % 60;
+        return `${hours}h ${minutes}m ${seconds}s`;
+    }
+
+    async function loadNotifications() {
+        try {
+            const res = await fetch('/notifications');
+            const data = await res.json();
+            const box = document.getElementById('notifications');
+            if (!data.notifications.length) {
+                box.innerHTML = '';
+                return;
+            }
+            box.innerHTML = data.notifications.map(n => `<div class="alert alert-info">${n.message}</div>`).join('');
+            await fetch('/notifications/mark-read', { method: 'POST' });
+        } catch (e) {
+            console.error(e);
+        }
+    }
+
     async function loadRequests() {
         try {
             const response = await fetch('/sales/requests');
@@ -28,30 +55,93 @@
                 return;
             }
             
-            let html = '<table class="table"><thead><tr><th>Description</th><th>Size</th><th>Type</th><th>Status</th><th>Created</th><th>Actions</th></tr></thead><tbody>';
+            let html = '<table class="table"><thead><tr><th>Description</th><th>Size</th><th>Type</th><th>Substrate</th><th>Embellishment</th><th>Status</th><th>Times Worked</th><th>Total Time</th><th>Created</th><th>Actions</th></tr></thead><tbody>';
             
             data.requests.forEach(request => {
                 const date = new Date(request.request_timestamp).toLocaleString();
-                const statusBadge = `<span class="badge badge-${request.status === 'completed' ? 'success' : request.status === 'in_progress' ? 'info' : 'warning'}">${request.status}</span>`;
-                const actionBtn = request.has_attachment ? `<a href="/download/${request.id}" class="btn" style="font-size:0.85rem; padding: 0.5rem 1rem;">📎 View File</a>` : '<span style="color: #bdc3c7;">No file</span>';
+                const statusBadge = `<span class="badge badge-${request.status === 'completed' ? 'success' : request.status === 'in_progress' ? 'info' : request.status === 'reopened' ? 'warning' : 'warning'}">${request.status}</span>`;
+                const actionBtn = request.has_attachment ? `<span style="color: #667eea;">📎 File</span>` : '<span style="color: #bdc3c7;">No file</span>';
+                const designers = DESIGNERS.map(d => `<option value="${d.id}">${d.full_name}</option>`).join('');
                 
                 html += `<tr>
                     <td>${request.job_description}</td>
                     <td>${request.size}</td>
                     <td>${request.job_type === 'new' ? '🆕 New' : '🔄 Revision'}</td>
-                    <td>${statusBadge}</td>
+                    <td>${request.substrate || '-'}</td>
+                    <td>${request.embellishment || '-'}</td>
+                    <td>${statusBadge}<br><small>Reopened: ${request.reopened_count}</small></td>
+                    <td>${request.times_worked}</td>
+                    <td>${formatDuration(request.total_time_seconds)}</td>
                     <td>${date}</td>
-                    <td>${actionBtn}</td>
+                    <td style="min-width: 220px;">
+                        <div style="display: grid; gap: 0.5rem;">
+                            ${actionBtn}
+                            <div style="display:flex; gap:0.5rem; align-items:center;">
+                                <select data-job="${request.id}" class="designer-select" style="flex:1; padding:0.4rem;">
+                                    <option value="">Select Designer</option>
+                                    ${designers}
+                                </select>
+                                <button class="btn btn-primary assign-btn" data-job="${request.id}" style="padding:0.4rem 0.75rem; font-size:0.9rem;">Assign</button>
+                            </div>
+                            <input type="text" data-job="${request.id}" class="artwork-input" placeholder="Artwork # (optional)" style="width:100%; padding:0.4rem; font-size:0.9rem;" />
+                            <button class="btn btn-secondary reopen-btn" data-job="${request.id}" style="padding:0.4rem 0.75rem; font-size:0.9rem;">Reopen Job</button>
+                        </div>
+                    </td>
                 </tr>`;
             });
             
             html += '</tbody></table>';
             requestsList.innerHTML = html;
+
+            document.querySelectorAll('.assign-btn').forEach(btn => {
+                btn.addEventListener('click', async () => {
+                    const jobId = btn.dataset.job;
+                    const designerSelect = document.querySelector(`.designer-select[data-job='${jobId}']`);
+                    const artworkInput = document.querySelector(`.artwork-input[data-job='${jobId}']`);
+                    const designerId = designerSelect.value;
+                    if (!designerId) {
+                        alert('Please select a designer first');
+                        return;
+                    }
+                    const payload = {
+                        job_id: Number(jobId),
+                        designer_id: Number(designerId),
+                        artwork_number: artworkInput.value
+                    };
+                    const res = await fetch('/sales/assign', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload)
+                    });
+                    const data = await res.json();
+                    if (res.ok) {
+                        alert('Job assigned to designer successfully!');
+                        loadRequests();
+                    } else {
+                        alert(data.error || 'Error assigning job');
+                    }
+                });
+            });
+
+            document.querySelectorAll('.reopen-btn').forEach(btn => {
+                btn.addEventListener('click', async () => {
+                    const jobId = btn.dataset.job;
+                    const res = await fetch(`/sales/reopen/${jobId}`, { method: 'POST' });
+                    const data = await res.json();
+                    if (res.ok) {
+                        alert('Job reopened successfully!');
+                        loadRequests();
+                    } else {
+                        alert(data.error || 'Error reopening job');
+                    }
+                });
+            });
         } catch (error) {
             document.getElementById('requestsList').innerHTML = `<div class="alert alert-error">Error loading requests: ${error.message}</div>`;
         }
     }
     
+    loadNotifications();
     loadRequests();
     setInterval(loadRequests, 30000); // Refresh every 30 seconds
 </script>

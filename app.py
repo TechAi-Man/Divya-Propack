@@ -4,6 +4,7 @@ from flask_login import LoginManager, UserMixin, login_user, logout_user, login_
 from werkzeug.utils import secure_filename
 from werkzeug.security import generate_password_hash, check_password_hash
 from datetime import datetime
+from sqlalchemy import func
 import os
 import json
 
@@ -41,7 +42,7 @@ class User(UserMixin, db.Model):
     email = db.Column(db.String(120), unique=True, nullable=False)
     password = db.Column(db.String(255), nullable=False)
     full_name = db.Column(db.String(120), nullable=False)
-    role = db.Column(db.String(20), nullable=False)  # 'sales' or 'design'
+    role = db.Column(db.String(20), nullable=False)  # 'sales', 'design', 'management'
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
 
     def set_password(self, password):
@@ -56,12 +57,15 @@ class SalesJobRequest(db.Model):
     job_description = db.Column(db.String(255), nullable=False)
     size = db.Column(db.String(100), nullable=False)
     job_type = db.Column(db.String(20), nullable=False)  # 'new' or 'revision'
+    substrate = db.Column(db.String(50))
+    embellishment = db.Column(db.String(50))
     sales_person_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)
     sales_person = db.relationship('User', backref='sales_requests')
     request_timestamp = db.Column(db.DateTime, default=datetime.utcnow)
     attachment_filename = db.Column(db.String(255))
     attachment_path = db.Column(db.String(500))
-    status = db.Column(db.String(20), default='pending')  # 'pending', 'in_progress', 'completed'
+    status = db.Column(db.String(20), default='pending')  # 'pending', 'in_progress', 'completed', 'reopened'
+    reopened_count = db.Column(db.Integer, default=0)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
 
 
@@ -74,9 +78,20 @@ class DesignJobTracking(db.Model):
     sales_request = db.relationship('SalesJobRequest', backref='design_tasks')
     start_time = db.Column(db.DateTime)
     end_time = db.Column(db.DateTime)
+    status = db.Column(db.String(20), default='pending')  # 'pending', 'in_progress', 'completed'
     attachment_filename = db.Column(db.String(255))
     attachment_path = db.Column(db.String(500))
     notes = db.Column(db.Text)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+
+class Notification(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)
+    user = db.relationship('User', backref='notifications')
+    message = db.Column(db.String(255), nullable=False)
+    link = db.Column(db.String(255))
+    is_read = db.Column(db.Boolean, default=False)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
 
 
@@ -87,6 +102,17 @@ def load_user(user_id):
     return User.query.get(int(user_id))
 
 
+def calculate_task_metrics(tasks):
+    """Aggregate duration seconds and completed count for a list of tasks."""
+    total_seconds = 0
+    completed_count = 0
+    for t in tasks:
+        if t.start_time and t.end_time:
+            total_seconds += int((t.end_time - t.start_time).total_seconds())
+            completed_count += 1
+    return total_seconds, completed_count
+
+
 # ==================== ROUTES ====================
 
 @app.route('/')
@@ -94,8 +120,10 @@ def index():
     if current_user.is_authenticated:
         if current_user.role == 'sales':
             return redirect(url_for('sales_dashboard'))
-        else:
+        if current_user.role == 'design':
             return redirect(url_for('design_dashboard'))
+        if current_user.role == 'management':
+            return redirect(url_for('management_report'))
     return redirect(url_for('login'))
 
 
@@ -161,8 +189,9 @@ def sales_dashboard():
     
     page = request.args.get('page', 1, type=int)
     requests = SalesJobRequest.query.filter_by(sales_person_id=current_user.id).paginate(page=page, per_page=10)
+    design_users = [{'id': u.id, 'full_name': u.full_name} for u in User.query.filter_by(role='design').all()]
     
-    return render_template('sales_dashboard.html', requests=requests)
+    return render_template('sales_dashboard.html', requests=requests, design_users=design_users)
 
 
 @app.route('/sales/new-request', methods=['GET', 'POST'])
@@ -191,6 +220,8 @@ def new_sales_request():
             job_description=form_data['job_description'],
             size=form_data['size'],
             job_type=form_data['job_type'],
+            substrate=form_data.get('substrate'),
+            embellishment=form_data.get('embellishment'),
             sales_person_id=current_user.id,
             attachment_filename=attachment_filename,
             attachment_path=attachment_path,
@@ -222,11 +253,78 @@ def get_sales_requests():
             'job_description': r.job_description,
             'size': r.size,
             'job_type': r.job_type,
+            'substrate': r.substrate,
+            'embellishment': r.embellishment,
             'request_timestamp': r.request_timestamp.isoformat(),
             'status': r.status,
-            'has_attachment': bool(r.attachment_filename)
+            'has_attachment': bool(r.attachment_filename),
+            'reopened_count': r.reopened_count,
+            'times_worked': calculate_task_metrics(r.design_tasks)[1],
+            'total_time_seconds': calculate_task_metrics(r.design_tasks)[0]
         } for r in requests]
     })
+
+
+@app.route('/sales/assign', methods=['POST'])
+@login_required
+def assign_design_task():
+    if current_user.role != 'sales':
+        return jsonify({'error': 'Unauthorized'}), 403
+
+    data = request.get_json()
+    job_id = data.get('job_id')
+    designer_id = data.get('designer_id')
+    artwork_number = data.get('artwork_number') or f"JOB-{job_id}"
+    notes = data.get('notes', '')
+
+    job = SalesJobRequest.query.get_or_404(job_id)
+    if job.sales_person_id != current_user.id:
+        return jsonify({'error': 'Unauthorized'}), 403
+
+    designer = User.query.filter_by(id=designer_id, role='design').first()
+    if not designer:
+        return jsonify({'error': 'Designer not found'}), 404
+
+    task = DesignJobTracking(
+        artwork_number=artwork_number,
+        designer_id=designer.id,
+        sales_request_id=job.id,
+        notes=notes,
+        status='pending'
+    )
+
+    job.status = 'in_progress'
+
+    db.session.add(task)
+    db.session.commit()
+
+    # Alert the designer
+    notification = Notification(
+        user_id=designer.id,
+        message=f"New job assigned: {job.job_description}",
+        link='/design/dashboard'
+    )
+    db.session.add(notification)
+    db.session.commit()
+
+    return jsonify({'message': 'Task assigned to design team', 'task_id': task.id}), 200
+
+
+@app.route('/sales/reopen/<int:job_id>', methods=['POST'])
+@login_required
+def reopen_job(job_id):
+    if current_user.role != 'sales':
+        return jsonify({'error': 'Unauthorized'}), 403
+
+    job = SalesJobRequest.query.get_or_404(job_id)
+    if job.sales_person_id != current_user.id:
+        return jsonify({'error': 'Unauthorized'}), 403
+
+    job.status = 'reopened'
+    job.reopened_count = (job.reopened_count or 0) + 1
+    db.session.commit()
+
+    return jsonify({'message': 'Job reopened. Assign it to a designer to continue.'}), 200
 
 
 # ==================== DESIGN TEAM ROUTES ====================
@@ -296,6 +394,9 @@ def start_design_task(task_id):
         return jsonify({'error': 'Unauthorized'}), 403
     
     task.start_time = datetime.utcnow()
+    task.status = 'in_progress'
+    if task.sales_request:
+        task.sales_request.status = 'in_progress'
     db.session.commit()
     
     return jsonify({
@@ -316,6 +417,16 @@ def end_design_task(task_id):
         return jsonify({'error': 'Unauthorized'}), 403
     
     task.end_time = datetime.utcnow()
+    task.status = 'completed'
+    if task.sales_request:
+        task.sales_request.status = 'completed'
+        # Notify the sales person that their job finished
+        notification = Notification(
+            user_id=task.sales_request.sales_person_id,
+            message=f"Design finished for: {task.sales_request.job_description}",
+            link='/sales/dashboard'
+        )
+        db.session.add(notification)
     db.session.commit()
     
     return jsonify({
@@ -339,7 +450,10 @@ def get_design_tasks():
             'start_time': t.start_time.isoformat() if t.start_time else None,
             'end_time': t.end_time.isoformat() if t.end_time else None,
             'duration': str(t.end_time - t.start_time) if t.start_time and t.end_time else None,
-            'has_attachment': bool(t.attachment_filename)
+            'has_attachment': bool(t.attachment_filename),
+            'status': t.status,
+            'sales_request_id': t.sales_request_id,
+            'sales_job_description': t.sales_request.job_description if t.sales_request else None
         } for t in tasks]
     })
 
@@ -373,6 +487,73 @@ def download_file(filename):
         return send_file(file_path, as_attachment=True)
     except Exception as e:
         return jsonify({'error': str(e)}), 500
+
+
+@app.route('/notifications', methods=['GET'])
+@login_required
+def get_notifications():
+    unread = Notification.query.filter_by(user_id=current_user.id, is_read=False).order_by(Notification.created_at.desc()).all()
+    return jsonify({
+        'notifications': [
+            {
+                'id': n.id,
+                'message': n.message,
+                'link': n.link,
+                'created_at': n.created_at.isoformat()
+            } for n in unread
+        ]
+    })
+
+
+@app.route('/notifications/mark-read', methods=['POST'])
+@login_required
+def mark_notifications_read():
+    Notification.query.filter_by(user_id=current_user.id, is_read=False).update({'is_read': True})
+    db.session.commit()
+    return jsonify({'message': 'Notifications marked as read'})
+
+
+@app.route('/management/report')
+@login_required
+def management_report():
+    if current_user.role != 'management':
+        return redirect(url_for('index'))
+
+    total_requests = SalesJobRequest.query.count()
+    completed_requests = SalesJobRequest.query.filter_by(status='completed').count()
+    in_progress_requests = SalesJobRequest.query.filter_by(status='in_progress').count()
+    pending_requests = SalesJobRequest.query.filter(SalesJobRequest.status.in_(['pending', 'reopened'])).count()
+    total_reopened = db.session.query(func.coalesce(func.sum(SalesJobRequest.reopened_count), 0)).scalar() or 0
+
+    design_tasks = DesignJobTracking.query.all()
+    total_seconds = 0
+    completed_tasks = 0
+    for t in design_tasks:
+        if t.start_time and t.end_time:
+            total_seconds += int((t.end_time - t.start_time).total_seconds())
+            completed_tasks += 1
+
+    total_hours = round(total_seconds / 3600, 2) if total_seconds else 0
+    avg_hours = round((total_seconds / completed_tasks) / 3600, 2) if completed_tasks else 0
+
+    substrate_counts = db.session.query(SalesJobRequest.substrate, func.count(SalesJobRequest.id)).group_by(SalesJobRequest.substrate).all()
+    embellishment_counts = db.session.query(SalesJobRequest.embellishment, func.count(SalesJobRequest.id)).group_by(SalesJobRequest.embellishment).all()
+
+    return render_template(
+        'management_report.html',
+        metrics={
+            'total_requests': total_requests,
+            'completed_requests': completed_requests,
+            'in_progress_requests': in_progress_requests,
+            'pending_requests': pending_requests,
+            'total_reopened': total_reopened,
+            'total_hours': total_hours,
+            'avg_hours': avg_hours,
+            'completed_tasks': completed_tasks,
+        },
+        substrate_counts=substrate_counts,
+        embellishment_counts=embellishment_counts,
+    )
 
 
 # ==================== ERROR HANDLERS ====================

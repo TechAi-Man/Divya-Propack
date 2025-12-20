@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="card">
+    <h1>Management Report</h1>
+    <p style="color: #7f8c8d;">Key KPIs across Sales and Design</p>
+</div>
+
+<div class="card" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 1rem;">
+    <div class="alert alert-info"><strong>Total Requests:</strong> {{ metrics.total_requests }}</div>
+    <div class="alert alert-info"><strong>Completed:</strong> {{ metrics.completed_requests }}</div>
+    <div class="alert alert-info"><strong>In Progress:</strong> {{ metrics.in_progress_requests }}</div>
+    <div class="alert alert-info"><strong>Pending/Reopened:</strong> {{ metrics.pending_requests }}</div>
+    <div class="alert alert-info"><strong>Reopened Count:</strong> {{ metrics.total_reopened }}</div>
+    <div class="alert alert-info"><strong>Total Design Hours:</strong> {{ metrics.total_hours }}</div>
+    <div class="alert alert-info"><strong>Avg Hours/Completed Task:</strong> {{ metrics.avg_hours }}</div>
+    <div class="alert alert-info"><strong>Completed Tasks:</strong> {{ metrics.completed_tasks }}</div>
+</div>
+
+<div class="card" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 1.5rem;">
+    <div>
+        <h3>Top Substrates</h3>
+        <table class="table">
+            <thead><tr><th>Substrate</th><th>Count</th></tr></thead>
+            <tbody>
+                {% for name, count in substrate_counts %}
+                <tr><td>{{ name or 'Unspecified' }}</td><td>{{ count }}</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    <div>
+        <h3>Top Embellishments</h3>
+        <table class="table">
+            <thead><tr><th>Embellishment</th><th>Count</th></tr></thead>
+            <tbody>
+                {% for name, count in embellishment_counts %}
+                <tr><td>{{ name or 'Unspecified' }}</td><td>{{ count }}</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}
